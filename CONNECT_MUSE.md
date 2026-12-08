@@ -1,64 +1,55 @@
-# Muse を Tailscale で自分の PC につなぐ
+# 通过 Tailscale + SSH 连接 Muse 到本地电脑
 
-このリポジトリ本体（Gemini × Desktop Commander）とは別に、AI エージェント **Muse 自身**があなたの PC に入って作業できるようにする手順です。接続すると Muse が SSH 経由で PC を直接操作できるようになります（ファイル編集、コマンド実行、サービス管理など）。
+除本仓库核心功能（Gemini × Desktop Commander）外，如果你希望让 AI 代理 **Muse** 本身直接登录你的电脑协助开发（文件编辑、命令执行、服务管理等），可按本文档配置。
 
-Gemini 向けの Funnel（インターネット公開）とは別物で、こちらは **tailnet 内だけの閉じた接続**です。外には公開されません。
+与面向 Gemini 的 Tailscale Funnel（公网暴露）不同，此方式**仅在 tailnet 私有内网内通信**，不会暴露到公网。
 
-## 全体像
+## 总体结构
 
+```text
+[Muse 运行环境 (VM)] ──Tailscale (仅 TCP)──> [你的电脑]
+        │                                          ├─ sshd（仅限公钥认证）
+        └─ Muse 的浏览器不走此通道                    └─ 管理用系统账号
 ```
-[Muse の実行環境 (VM)] ──Tailscale (TCP のみ)──> [あなたの PC]
-        │                                              ├─ sshd（鍵認証のみ）
-        └─ Muse のブラウザはこの経路を通らない          └─ 管理用ユーザー
-```
 
-- Muse の VM は Tailscale クライアントとして tailnet に参加します（デバイス名は `muse`）
-- Muse からの通信は TCP のみで、tailnet へは専用プロキシ経由になります。ping / ICMP / UDP は通りません
-- PC 側の入口は SSH のみ。認証は Muse の SSH 公開鍵で、パスワードは使いません
+- Muse 的 VM 作为客户端加入你的 tailnet（设备名通常为 `muse`）。
+- 来自 Muse 的通信仅限 TCP 经过专用代理进入 tailnet，不支持 ping / ICMP / UDP。
+- 本地电脑仅开放 SSH，且使用 Muse 的 SSH 公钥认证，不使用密码。
 
-## 手順
+## 配置步骤
 
-### 1. Muse を tailnet に参加させる
+### 1. 让 Muse 加入你的 tailnet
 
-1. Muse に「Tailscale に接続して」と頼みます。Muse が承認リンクを表示します
-2. リンクを開き、自分の Tailscale アカウントで Muse のデバイス（`muse`）を承認します（リンクの有効期限は5日）
-3. 承認後、Muse 側の `tailscale status` で自分の PC が見えることを確認してもらいます
+1. 在 Muse 中让它连接 Tailscale，它会给出一个设备授权链接。
+2. 在浏览器打开链接并用你的 Tailscale 账号批准该设备（`muse`），链接有效期通常为 5 天。
+3. 批准后让 Muse 运行 `tailscale status`，确认能看到你的电脑。
 
-クライアントとしての参加のみで、Muse の VM が何かをホストしたり、他の機器の通信を中継したりすることはありません。
+### 2. 本地电脑准备
 
-### 2. PC 側の準備
+- 确保本地电脑已登录同一个 Tailscale 账号（与主指南第 1 步相同）。
+- 开启 SSH 服务（以 Linux 为例）：
+  ```bash
+  sudo systemctl enable --now ssh
+  ```
+- 确定给 Muse 使用的本地系统用户名。
 
-- Tailscale にログイン済みであること（本体ガイドのステップ1と同じ状態）
-- sshd を有効化します:
+### 3. 将 Muse 的 SSH 公钥添加到本地电脑
+
+Muse 的 VM 内会有 SSH 密钥对（`~/.ssh/id_ed25519`），把它的**公钥**追加到目标用户的 `~/.ssh/authorized_keys` 中即可（公钥可安全展示，私钥不会离开 Muse）。
+
+### 4. 测试连接
+
+让 Muse 使用电脑的**完整 MagicDNS 域名**发起 SSH 测试：
 
 ```bash
-sudo systemctl enable --now ssh
+ssh <用户名>@<机器名>.<tailnet>.ts.net 'hostname; whoami'
 ```
 
-- Muse が使う管理用ユーザー名を決めます（普段使いのユーザーで構いません。sudo が使えると作業が止まりません）
+- 统一使用完整 MagicDNS 域名可避免短名称 / IP 切换导致重复确认主机指纹。
+- 由于底层不转发 ICMP，**无法用 ping 检测连通性**，请直接用 SSH 命令测试。
 
-### 3. Muse の SSH 公開鍵を PC に登録する
+## 运维提示
 
-Muse は VM 内に SSH 鍵ペア（`~/.ssh/id_ed25519`）を持っています。**公開鍵**を PC の対象ユーザーの `~/.ssh/authorized_keys` に追記します。登録コマンドは Muse が提示するので、それを PC 側で実行してください。
-
-- 公開鍵は公開しても問題ない情報です。秘密鍵は Muse の VM の外に出ません
-- パスワードをチャットでやり取りする方式は使いません
-
-### 4. 接続テスト
-
-Muse から、PC の **フル MagicDNS 名**宛に SSH します:
-
-```bash
-ssh <ユーザー名>@<マシン名>.<tailnet名>.ts.net 'hostname; whoami'
-```
-
-- 宛先の表記（短縮名 / フル名 / IP アドレス）はそれぞれ別物として扱われ、初回接続時に承認が要ることがあります。**フル MagicDNS 名に統一**すると承認が1回で済みます
-- ping は仕様上通らないので、到達確認は必ず実際の SSH 接続で行います（ping が返らないことは「落ちている」証拠にはなりません）
-- ホスト名とユーザー名が返れば接続完了です
-
-## 運用メモ
-
-- **切断したいとき**: Tailscale の管理画面で Muse のデバイスを削除すれば tailnet から外れます。PC 側は `authorized_keys` から該当行を削除すれば SSH 接続も遮断されます
-- **Muse のブラウザはこの経路を通りません**。ブラウザで開く必要があるサービスは、Funnel で別途公開してください（本体ガイドのステップ4）
-- **長時間のコマンド**は PC 側で tmux などに逃がしておくと、接続が切れても処理が継続します
-- 接続先を増やすときも同じ手順です（PC ごとに鍵登録と初回承認がそれぞれ1回ずつ必要です）
+- **随时断开**：在 Tailscale 管理后台移除 `muse` 设备，或从本地 `authorized_keys` 中删除对应公钥即可彻底切断。
+- **浏览器不走此通道**：如果需要在浏览器中打开本地服务，请另外通过 Funnel 暴露。
+- **长耗时命令**：建议在本地 `tmux` 会话中运行，避免 SSH 断开导致任务中止。

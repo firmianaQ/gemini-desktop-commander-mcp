@@ -1,60 +1,60 @@
-# SECURITY.md — セキュリティ設計と保護範囲
+# SECURITY.md — 安全设计与保护范围
 
-このリポジトリは、インターネットから HTTPS 公開する認証プロキシ（`proxy/server.py`）の背後に `supergateway`（`127.0.0.1:8010`）と Desktop Commander（stdio）を隔離し、個人マシンの MCP 接続を保護する構成です。
+本仓库通过将 `supergateway`（`127.0.0.1:8010`）与 Desktop Commander（stdio）隔离在仅通过 HTTPS 暴露的认证代理（`proxy/server.py`）之后，来保护个人电脑的 MCP 远程接入安全。
 
-## 何が守れているか
+## 已实现的安全防护
 
-### 1. ネットワーク隔離と認証（OAuth 2.0）
+### 1. 网络隔离与 OAuth 2.0 认证
 
-| 脅威・対象 | 実装されている防御 |
+| 威胁 / 目标 | 已实现的防御措施 |
 | :--- | :--- |
-| **MCP 本体の直接露出** | `supergateway` は `--host 127.0.0.1` 固定。外部公開は認証プロキシ（`127.0.0.1:8020`）のみ |
-| **秘密値のタイミング攻撃** | `owner_code` / `master_bearer` / `client_secret` / HMAC 署名はすべて `hmac.compare_digest` で定数時間比較 |
-| **承認迂回・不正クライアント** | `client_credentials` グラントを廃止。未登録 `client_id` による `GET /oauth/authorize` での自動登録を拒否 |
-| **認可コード横取り・再利用** | 認可コードは 24 バイト乱数・10分失効・単回使用（交換時に即削除）。PKCE は **`S256` のみ許可**（`plain` 拒否、public クライアントは PKCE 必須） |
-| **オープンリダイレクト** | `redirect_uri` は登録済み URI との完全一致を検証し、`https`（loopback のみ `http` 可）以外・フラグメント（`#`）・userinfo・制御文字を拒否 |
+| **MCP 本体直接暴露** | `supergateway` 固定 `--host 127.0.0.1`，公网仅通过认证代理（`127.0.0.1:8020`）访问 |
+| **秘密值时序攻击** | `owner_code` / `master_bearer` / `client_secret` / HMAC 签名全部通过 `hmac.compare_digest` 恒定时间比对 |
+| **绕过审批 / 非法客户端** | 废除 `client_credentials` 模式；拒绝未注册 `client_id` 直接请求 `GET /oauth/authorize` |
+| **授权码劫持与重放** | 授权码为 24 字节随机值、10 分钟过期、单次使用（换取 Token 时立即删除）；PKCE **仅允许 `S256`**（拒绝 `plain`，public 客户端强制要求 PKCE） |
+| **开放重定向（Open Redirect）** | `redirect_uri` 必须与注册记录精确匹配，拒绝非 `https`（loopback 除外）、fragment（`#`）、userinfo 及控制字符 |
 
-### 2. ブラウザ承認・セッション保護
+### 2. 浏览器授权页与会话保护
 
-| 脅威・対象 | 実装されている防御 |
+| 威胁 / 目标 | 已实现的防御措施 |
 | :--- | :--- |
-| **Cookie 窃取・改ざん** | `mcp_owner` Cookie は HMAC-SHA256 署名付き、`HttpOnly; Secure; SameSite=Lax; Path=/oauth`（`owner_code` 本体は Cookie に含めない） |
-| **ワンクリック承認の CSRF** | Cookie のみでの `POST /oauth/authorize` には、`mcp_owner` Cookie の SHA-256・`client_id`・`redirect_uri` に紐付く署名付き短命 CSRF トークン（15分有効）を必須化。未認証 GET で取得したトークンの流用を拒否 |
-| **クリックジャッキング・XSS** | `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect_uri オリジン>; base-uri 'none'; frame-ancestors 'none'`）、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、全出力の HTML エスケープ |
-| **承認画面のフィッシング** | 承認画面に `client_name`（未検証と明記）/ `client_id` に加えて **リダイレクト先ホストを大きく表示**。`/oauth/authorize` は CORS 許可対象から除外 |
-| **攻撃者が登録したクライアントのワンクリック承認** | DCR は誰でも実行できるため、ログイン Cookie だけでの承認（ワンクリック）は `redirect_uri` のホストが `MCP_TRUSTED_REDIRECT_HOSTS`（既定 `oauth-redirect.googleusercontent.com,gemini.google.com`、完全一致）にある場合のみ。それ以外は Cookie があっても毎回 `owner_code` 必須で、警告を表示 |
-| **非ASCII文字による認証処理のクラッシュ** | 秘密値の比較は UTF-8 の bytes に変換して `hmac.compare_digest`（`_ct_eq`）。非ASCIIの `owner_code` も使え、非ASCIIのトークン等を送られても 401/403 で拒否 |
+| **Cookie 窃取与篡改** | `mcp_owner` Cookie 带 HMAC-SHA256 签名，属性为 `HttpOnly; Secure; SameSite=Lax; Path=/oauth`（Cookie 中不包含 `owner_code` 本身） |
+| **一键批准的 CSRF 攻击** | 仅靠 Cookie 提交 `POST /oauth/authorize` 时，必须提供与 `mcp_owner` Cookie SHA-256、`client_id`、`redirect_uri` 绑定的短时签名 CSRF Token（15 分钟有效） |
+| **点击劫持与 XSS** | 设置 `Content-Security-Policy`（`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'`；注：为避免 Chromium 对 OAuth 多跳 `302` 重定向链触发 `form-action` 静默拦截而省略 `form-action`，由无脚本策略保障表单提交安全）、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`，所有动态内容 HTML 转义 |
+| **授权页钓鱼欺诈** | 授权页明确标注客户端名称未校验，并突出显示完整 `redirect_uri` 与目标主机；`/oauth/authorize` 不返回 CORS 放行头 |
+| **恶意注册客户端诱导一键批准** | 仅当 `redirect_uri` 主机名精确命中 `MCP_TRUSTED_REDIRECT_HOSTS`（默认 `oauth-redirect.googleusercontent.com,gemini.google.com`）时才允许 Cookie 一键批准；其余域名即使已登录也强制要求输入 `owner_code` 并展示警告 |
+| **非 ASCII 字符导致比对崩溃** | 所有秘密比对统一转为 UTF-8 bytes 后做 `hmac.compare_digest`（`_ct_eq`），非 ASCII 字符也能安全返回 401/403 而不异常崩溃 |
 
-### 3. 総当たり・DoS・HTTP プロキシ層
+### 3. 暴力破解、DoS 与 HTTP 代理层防护
 
-| 脅威・対象 | 実装されている防御 |
+| 威胁 / 目标 | 已实现的防御措施 |
 | :--- | :--- |
-| **`owner_code` 総当たり** | 失敗回数制限（既定5分間に5回失敗で `429` + `Retry-After`、単調クロック `time.monotonic()` 使用）。信頼リスト内ホストへのログイン済み `mcp_owner` Cookie ワンクリック承認は先に評価するため、外部からの失敗連打でオーナーが締め出されない |
-| **DCR 枠枯渇・ストレージ肥大** | `POST /oauth/register` に時間窓レート制限（既定1時間30件）と保存クライアント上限（既定200件、超過時はトークン未使用の古いクライアントから自動整理） |
-| **未認証 `/mcp` の I/O DoS** | `_check_mcp_auth` は期限切れ削除が発生した時だけ `store.json` を書き戻す（通常・失敗リクエストでのディスク書き込みなし） |
-| **HTTP Smuggling / OOM / 情報漏洩** | `Transfer-Encoding` と `Content-Length` の同時指定・複数 CL を `400`/`413` 拒否。チャンクサイズは厳格な16進正規表現（負数 OOM 防止）、ボディ上限 4MB・チャンク数/トレーラー行数上限・ソケットタイムアウト（既定30秒）を設定。上流への `Cookie` 非転送、`502` 応答での内部エラー詳細非露出、ログ内の `bearer` / `code=` / `secret` マスク |
+| **`owner_code` 暴力破解** | 失败限流（默认 5 分钟内失败 5 次返回 `429` + `Retry-After`，基于 `time.monotonic()` 单调时钟）；对受信任域名的已登录 Cookie 一键批准优先校验，防止外部刷错锁死本人 |
+| **DCR 注册滥用与存储膨胀** | `POST /oauth/register` 限制每小时最多 30 次、总保存客户端上限 200 个（超限时自动清理最久未持有效 Token 的旧客户端） |
+| **未认证 `/mcp` 触发磁盘 I/O DoS** | `_check_mcp_auth` 仅在确实清理了过期记录时才回写 `store.json`，普通或失败请求不写盘 |
+| **HTTP 请求走私 / OOM / 信息泄露** | 拒绝同时包含 `Transfer-Encoding` 与 `Content-Length` 或多个 `CL` 的请求；严格十六进制校验 chunk 大小（防止负数 OOM）；限制请求体上限 4MB、分块与 trailer 数量及 socket 超时（默认 30 秒）；不向上游透传 `Cookie`；`502` 不泄露内部异常细节；日志对 `bearer` / `code=` / `secret` 自动掩码 |
 
-### 4. 秘密ファイルと承認代行スクリプト
+### 4. 秘密文件与服务端兜底脚本
 
-- **秘密ファイル保護**: 設定ディレクトリ `0700`、`owner_code` / `master_bearer` / `cookie_secret` / `store.json` は `os.open(..., 0o600)` + `fsync` で作成し、`store.json` は一時ファイル + `os.replace` で原子的に更新（Windows では `%USERPROFILE%` の既定 NTFS ACL に依存）。
-- **一時リダイレクト（`proxy/approve_redirect.py`）**: 192bit ランダムトークン、初回 302 返却で即自動終了（ワンショット）、既定 180 秒 TTL で自動終了、`Cache-Control: no-store` / `Referrer-Policy: no-referrer` を付与。
+- **秘密文件权限**：配置目录 `0700`，`owner_code` / `master_bearer` / `cookie_secret` / `store.json` 通过 `os.open(..., 0o600)` + `fsync` 创建，更新时原子替换（Windows 下依赖用户目录默认 NTFS ACL 权限隔离）。
+- **一次性跳转服务（`proxy/approve_redirect.py`）**：使用 192bit 随机路径 token，首次返回 302 后或 180 秒到期即自动退出，并附带 `Cache-Control: no-store` 与 `Referrer-Policy: no-referrer`。
 
-## 設計上のトレードオフ・保護範囲外
+## 设计权衡与保护范围外
 
-以下は利便性とのトレードオフまたはプロキシ層の責務外です。理解したうえで運用してください。
+以下事项属于便利性权衡或超出认证代理自身职责边界，使用前请充分知悉：
 
-- **長寿命トークン（既定値）**: 接続切れ防止のため、アクセストークン 30日・リフレッシュトークン無期限/非ローテーションを既定としています。厳格化する場合は環境変数 `MCP_ACCESS_TTL` / `MCP_REFRESH_TTL` / `MCP_REFRESH_ROTATE=1` を設定してください。
-- **認証通過後のツール実行権限**: Desktop Commander 自体は任意コマンド実行を含むフル操作ツールです。正当なトークン経由の呼び出し内容やプロンプトインジェクションはプロキシ層では制限しません。
-- **nginx 相乗り（同一オリジン）**: 既存アプリと同じホスト名に相乗りする場合、既存アプリ側に XSS があると同一オリジン制約上 `mcp_owner` Cookie 経由で承認を突破され得ます。安全性を優先する場合は専用ホスト名で分離してください。
-- **`owner_code` を入力して承認する場合**: 信頼リスト外のクライアントでも、`owner_code` を入力すれば承認できます。承認画面のリダイレクト先ホストを必ず確認し、心当たりのないものは承認しないでください。
-- **登録枠・失敗回数の共有**: DCR（既定1時間30件）と `owner_code` 失敗回数制限は全体で共有です。第三者が枠を使い切ると、新規登録や Cookie なしの承認が一時的にできなくなることがあります（Funnel 経由では接続元 IP を取得できないため）。
-- **`owner_code` の強度**: 自動生成の 32 バイトランダム値のまま使うことを推奨します（推測されやすい短い文字列に変更しないこと）。
+- **默认长效 Token**：为防止频繁掉线，Access Token 默认 30 天、Refresh Token 默认永久且不轮换。如需收紧，请配置 `MCP_ACCESS_TTL`、`MCP_REFRESH_TTL` 与 `MCP_REFRESH_ROTATE=1`。
+- **认证通过后的命令执行权限**：Desktop Commander 本身拥有本机文件读写与终端执行权限；一旦请求持有合法 Token，代理层不会对具体工具调用内容或提示词注入做语义拦截。
+- **同源 Nginx 共用**：若与现有 Web 应用共用同一个域名，一旦原应用存在 XSS，同源下可能影响 `mcp_owner` Cookie 安全性；对安全性要求高时建议独立域名部署。
+- **手动输入 `owner_code` 批准陌生客户端**：即使是受信任列表以外的客户端，只要输入正确 `owner_code` 也会批准，务必核对授权页显示的重定向域名。
+- **全局共享限流配额**：因经过 Tailscale Funnel 无法区分公网客户端真实 IP，DCR 与失败次数限流为全局共享，若被外部扫描打满配额可能会暂时影响新注册或密码授权。
+- **`owner_code` 强度**：强烈建议保留自动生成的 32 字节随机值，不要改为简单弱密码。
 
-## トークン・Cookie 漏洩時の緊急失効手順
+## 令牌或 Cookie 疑似泄露时的紧急吊销
 
-`owner_code` の書き換えだけでは、発行済みのアクセストークン・リフレッシュトークン・ログイン Cookie・`master_bearer` は失効しません。漏洩が疑われる場合は以下を実行してください。
+仅修改 `owner_code` **不会**使已经签发的 Access Token、Refresh Token、`mcp_owner` Cookie 或 `master_bearer` 失效。怀疑泄露时请按以下顺序操作：
 
-1. 認証プロキシを停止する（例 Linux: `systemctl --user stop mcp-auth-proxy.service`）
-2. `~/.config/mcp-auth-proxy/` 内の `store.json`・`owner_code`・`master_bearer`・`cookie_secret` をすべて削除する
-3. 認証プロキシを再起動する（新しいランダム値で自動再生成される）
-4. Gemini 側のカスタムアプリを削除して再登録する
+1. 停止认证代理（Windows：`Stop-ScheduledTask -TaskName McpAuthProxy`；Linux：`systemctl --user stop mcp-auth-proxy.service`）
+2. 删除配置目录（Windows 默认为 `runtime\conf\`，Linux/macOS 为 `~/.config/mcp-auth-proxy/`）下的 `store.json`、`owner_code`、`master_bearer`、`cookie_secret`
+3. 重启认证代理（会自动重新生成全新的随机密钥）
+4. 在 Gemini「应用关联」中删除旧应用并重新添加绑定
