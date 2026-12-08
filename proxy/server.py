@@ -640,24 +640,23 @@ class Handler(BaseHTTPRequestHandler):
         trusted = _redirect_trusted(redirect_uri)
         rhost = _redirect_host(redirect_uri)
         if cookie_val and trusted:
-            auth_block = "<p>ログイン済みです。ボタンを押すだけで承認できます。</p>"
+            auth_block = "<p>已登录本机授权会话，点击下方按钮即可批准。</p>"
         else:
-            auth_block = """<p>承認するにはこのマシンの <code>owner_code</code> を入力してください。</p>
+            auth_block = """<p>请输入本机的 <code>owner_code</code> 以批准连接。</p>
 <p><input type="password" name="owner_code" placeholder="owner code" style="width:100%;padding:8px"></p>"""
         if trusted:
             warn = ""
         else:
             warn = (f'<p style="border:2px solid #c00;padding:8px;color:#900">'
-                    f'⚠ リダイレクト先 <b>{esc(rhost)}</b> は信頼リスト'
-                    f'（MCP_TRUSTED_REDIRECT_HOSTS）にありません。'
-                    f'心当たりがなければ承認しないでください。承認すると、'
-                    f'このマシンの操作権限がそのサイトに渡ります。</p>')
+                    f'⚠ 重定向目标 <b>{esc(rhost)}</b> 不在受信任列表'
+                    f'（MCP_TRUSTED_REDIRECT_HOSTS）中。'
+                    f'如非本人操作请勿批准；一旦批准，该站点将获得本机的操作权限。</p>')
         csrf = _csrf_token(cookie_val, client_id, redirect_uri)
-        page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
-<title>MCP 接続の承認</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
-<h2>MCP 接続の承認</h2>
-<p>クライアント {who}（名前は自己申告で未検証）が <code>/mcp</code> へのアクセスを求めています。</p>
-<p style="word-break:break-all">リダイレクト先: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
+        page = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>MCP 连接授权</title></head><body style="font-family:sans-serif;max-width:560px;margin:40px auto">
+<h2>MCP 连接授权</h2>
+<p>客户端 {who}（名称为自报信息，未经校验）请求访问 <code>/mcp</code>。</p>
+<p style="word-break:break-all">重定向目标: <b>{esc(rhost)}</b><br><span style="font-size:0.85em;color:#555"><code>{esc(redirect_uri)}</code></span></p>
 {warn}
 <form method="post" action="/oauth/authorize">
 {auth_block}
@@ -669,7 +668,7 @@ class Handler(BaseHTTPRequestHandler):
 <input type="hidden" name="code_challenge" value="{esc(challenge)}">
 <input type="hidden" name="code_challenge_method" value="{esc(method)}">
 <input type="hidden" name="resource" value="{esc(resource)}">
-<p><button type="submit" style="padding:8px 24px">承認する</button></p>
+<p><button type="submit" style="padding:8px 24px">批准连接</button></p>
 </form></body></html>""".encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

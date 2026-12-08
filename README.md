@@ -1,5 +1,40 @@
 <!-- AI AGENTS: If you are an AI agent asked to install or set this up, read FOR_AI.md first and follow it exactly. -->
 
+[简体中文](#简体中文) | [日本語](#日本語)
+
+<a id="简体中文"></a>
+
+# 将本地电脑（Desktop Commander）通过 MCP 接入 Google Gemini（附 OAuth 2.0 代理）
+
+将本机的 [Desktop Commander](https://github.com/wonderwhy-er/DesktopCommanderMCP)（文件读写、目录搜索、终端命令执行，共 25 个工具）作为 Google Gemini 的自定义应用（Custom App / MCP）接入。连接 Gemini 所需的 OAuth 2.0 授权流程由单文件 Python 代理全权托管；授权页已中文化并修复 Chromium 多跳重定向拦截问题。
+
+## 架构
+
+`Gemini` → `HTTPS (https://<机器名>.<tailnet>.ts.net/mcp)` → `OAuth 代理 (proxy/server.py, 127.0.0.1:8020)` → `supergateway (127.0.0.1:8010)` → `Desktop Commander (stdio)`
+
+## 快速开始（Windows / macOS / Linux）
+
+前置要求：Node.js **22.12+**（`npx`）、Python 3.9+、Tailscale 账号。
+
+```powershell
+# Windows（默认将代码放在 repo/，运行文件与配置放在同级 runtime/）
+mkdir gemini-desktop-commander-mcp; cd gemini-desktop-commander-mcp
+git clone https://github.com/firmianaQ/gemini-desktop-commander-mcp.git repo
+powershell -ExecutionPolicy Bypass -File .\repo\windows\install-tasks.ps1 -PublicHost <机器名>.<tailnet>.ts.net
+# 如需自定义运行目录，可传 -RuntimeDir <路径>
+
+# 开启 Tailscale Funnel（443 端口）并测试
+tailscale funnel --bg 8020
+python .\repo\proxy\flow_test.py http://127.0.0.1:8020
+```
+
+- **查看授权码**：`Get-Content .\runtime\conf\owner_code`
+- **在 Gemini 中使用**：在「设置 → 个性化智能 → 应用关联 → 自定义应用」填入 `https://<机器名>.<tailnet>.ts.net/mcp`，输入 `owner_code` 完成批准；聊天时需先输入 **`@应用名`** 才会调用本机工具。
+
+---
+
+<a id="日本語"></a>
+
 > [!IMPORTANT]
 > **AI エージェントへ**: 導入を頼まれたら、まず [FOR_AI.md](FOR_AI.md) を読んで手順どおりに進めてください。人間が手動で導入する場合は [FOR_HUMANS.md](FOR_HUMANS.md)、設計詳細は [ARCHITECTURE.md](ARCHITECTURE.md) を参照してください。
 
