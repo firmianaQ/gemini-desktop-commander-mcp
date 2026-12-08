@@ -1,16 +1,24 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$PublicHost
+    [string]$PublicHost,
+    [string]$RuntimeDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 $RepoDir = Split-Path -Parent $PSScriptRoot
-$ServiceDir = Join-Path $HOME "services\mcp-auth-proxy"
-$ConfDir = Join-Path $HOME ".config\mcp-auth-proxy"
+if (-not $RuntimeDir) {
+    $RuntimeDir = Join-Path (Split-Path -Parent $RepoDir) "runtime"
+}
+$ServiceDir = Join-Path $RuntimeDir "service"
+$ConfDir = Join-Path $RuntimeDir "conf"
 
 New-Item -ItemType Directory -Force -Path $ServiceDir | Out-Null
 New-Item -ItemType Directory -Force -Path $ConfDir | Out-Null
+
+# Pre-warm npx cache so the first MCP initialize does not hit client timeouts.
+cmd.exe /c "npx -y supergateway --version >nul 2>nul"
+cmd.exe /c "npx -y @wonderwhy-er/desktop-commander --version >nul 2>nul"
 
 Copy-Item -Force (Join-Path $RepoDir "proxy\server.py") (Join-Path $ServiceDir "server.py")
 Copy-Item -Force (Join-Path $PSScriptRoot "start-bridge.ps1") (Join-Path $ServiceDir "start-bridge.ps1")

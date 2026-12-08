@@ -18,7 +18,9 @@ import urllib.request
 import urllib.error
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8020"
-CONF = os.path.expanduser(os.environ.get("MCP_PROXY_CONF", "~/.config/mcp-auth-proxy"))
+_SIBLING_CONF = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "runtime", "conf"))
+_DEFAULT_CONF = _SIBLING_CONF if os.path.exists(os.path.join(_SIBLING_CONF, "owner_code")) else "~/.config/mcp-auth-proxy"
+CONF = os.path.expanduser(os.environ.get("MCP_PROXY_CONF", _DEFAULT_CONF))
 REDIRECT = "https://example.com/callback"  # NOT trusted: owner_code always required
 # Trusted redirect host (one-click allowed). Must match the server's
 # MCP_TRUSTED_REDIRECT_HOSTS (first entry; default

@@ -671,14 +671,13 @@ class Handler(BaseHTTPRequestHandler):
 <input type="hidden" name="resource" value="{esc(resource)}">
 <p><button type="submit" style="padding:8px 24px">承認する</button></p>
 </form></body></html>""".encode("utf-8")
-        ru_parts = urllib.parse.urlsplit(redirect_uri)
-        form_action = f"'self' {ru_parts.scheme}://{ru_parts.netloc}" if ru_parts.scheme and ru_parts.netloc else "'self'"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(page)))
         self.send_header("Cache-Control", "no-store")
+        # Omit form-action: Chromium applies it to all downstream hops of a 302 OAuth redirect chain.
         self.send_header("Content-Security-Policy",
-                         f"default-src 'none'; style-src 'unsafe-inline'; form-action {form_action}; base-uri 'none'; frame-ancestors 'none'")
+                         "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")

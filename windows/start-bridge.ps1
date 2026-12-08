@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 # Expose Desktop Commander MCP on localhost only (127.0.0.1:8010).
 # --host 127.0.0.1 is essential so the upstream never bypasses the OAuth proxy.
-$ConfDir = if ($env:MCP_PROXY_CONF) { $env:MCP_PROXY_CONF } else { Join-Path $HOME ".config\mcp-auth-proxy" }
+$SiblingConf = Join-Path (Split-Path -Parent $PSScriptRoot) "conf"
+$ConfDir = if ($env:MCP_PROXY_CONF) { $env:MCP_PROXY_CONF } elseif (Test-Path $SiblingConf) { $SiblingConf } else { Join-Path $HOME ".config\mcp-auth-proxy" }
 New-Item -ItemType Directory -Force -Path $ConfDir | Out-Null
 $LogFile = Join-Path $ConfDir "bridge.log"
 

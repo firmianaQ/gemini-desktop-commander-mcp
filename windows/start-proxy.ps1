@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$ConfDir = if ($env:MCP_PROXY_CONF) { $env:MCP_PROXY_CONF } else { Join-Path $HOME ".config\mcp-auth-proxy" }
+$SiblingConf = Join-Path (Split-Path -Parent $PSScriptRoot) "conf"
+$ConfDir = if ($env:MCP_PROXY_CONF) { $env:MCP_PROXY_CONF } elseif (Test-Path $SiblingConf) { $SiblingConf } else { Join-Path $HOME ".config\mcp-auth-proxy" }
 $HostFile = Join-Path $ConfDir "public_host"
 if (-not $env:MCP_PUBLIC_HOST -and (Test-Path $HostFile)) {
     $raw = Get-Content -Path $HostFile -Raw
